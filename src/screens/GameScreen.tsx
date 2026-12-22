@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
-import { themeFor } from '../config/collections'
 import { scoreAnswer } from '../game/scoring'
 import { playTone, vibrate } from '../services/feedback'
 import { findPassage, loadScripture } from '../services/data'
@@ -15,11 +14,11 @@ export function GameScreen() {
   const [selected, setSelected] = useState<string | null>(null)
   const [locked, setLocked] = useState(false)
   const [showScripture, setShowScripture] = useState(false)
+  const [showMore, setShowMore] = useState(false)
   const [passage, setPassage] = useState<string>('')
   const [timeLeft, setTimeLeft] = useState<number>(activeGame?.settings.timer ?? 0)
 
   const question = activeGame?.questions[activeGame.currentIndex]
-  const theme = themeFor(activeGame?.settings.collectionId ?? 'all')
 
   useEffect(() => {
     if (activeGame) return
@@ -27,11 +26,13 @@ export function GameScreen() {
   }, [activeGame, lastResult, navigate])
 
   useEffect(() => {
-    setSelected(null)
-    setLocked(false)
+    const existing = activeGame?.answers[activeGame.currentIndex]
+    setSelected(existing?.selectedAnswer ?? null)
+    setLocked(Boolean(existing))
     setShowScripture(false)
+    setShowMore(false)
     setTimeLeft(activeGame?.settings.timer ?? 0)
-  }, [activeGame?.currentIndex, activeGame?.settings.timer])
+  }, [activeGame?.currentIndex, activeGame?.settings.timer, activeGame?.answers.length])
 
   useEffect(() => {
     if (!activeGame?.settings.timer || locked) return
@@ -145,30 +146,27 @@ export function GameScreen() {
     if (nextFamily) navigate('/family/pass')
   }
 
+  const explanationLong = question.explanation.length > 140
+
   return (
     <div className="screen gameplay">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <button className="btn btn-ghost" onClick={() => navigate('/')}>Exit</button>
-        <div className="text-right text-sm">
-          <p className="font-semibold">{theme.name}</p>
-          <p className="muted">Question {activeGame.currentIndex + 1} of {activeGame.questions.length}</p>
-        </div>
+      <div className="game-top">
+        <button className="icon-btn" onClick={() => navigate('/')} aria-label="Exit">×</button>
+        <p className="text-sm font-semibold">Question {activeGame.currentIndex + 1} of {activeGame.questions.length}</p>
+        <p className="text-sm font-semibold">{activeGame.score}</p>
       </div>
-      <div className="progress-track mb-4">
+      <div className="progress-track mt-3">
         <div className="progress-fill" style={{ width: `${((activeGame.currentIndex + 1) / activeGame.questions.length) * 100}%` }} />
       </div>
-      <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        <span className="card px-3 py-2">Score {activeGame.score}</span>
-        <span className="card px-3 py-2">Streak {activeGame.streak}</span>
-        <span className="card px-3 py-2 capitalize">{question.difficulty}</span>
-        {activeGame.settings.timer > 0 && <span className="card px-3 py-2">{timeLeft}s</span>}
-        {familyPlayer && <span className="card px-3 py-2">{familyPlayer.name}</span>}
-      </div>
-      <article className="card p-4">
-        <p className="text-lg leading-snug">{question.question}</p>
-      </article>
-      <div className="mt-4 grid gap-3">
-        {question.answers.map((answer, index) => {
+      {(activeGame.settings.timer > 0 || familyPlayer) && (
+        <div className="mt-3 flex justify-between text-sm muted">
+          {familyPlayer ? <span>{familyPlayer.name}</span> : <span />}
+          {activeGame.settings.timer > 0 && <span>{timeLeft}s</span>}
+        </div>
+      )}
+      <p className="game-question serif">{question.question}</p>
+      <div className="mt-5 grid gap-3">
+        {question.answers.map((answer) => {
           const isCorrect = locked && answer === question.correctAnswer
           const isWrong = locked && selected === answer && answer !== question.correctAnswer
           return (
@@ -178,9 +176,6 @@ export function GameScreen() {
               disabled={locked}
               onClick={() => submit(answer)}
             >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--ivory)] font-bold">
-                {String.fromCharCode(65 + index)}
-              </span>
               <span className="flex-1">{answer}</span>
               {isCorrect && <Check size={18} />}
               {isWrong && <X size={18} />}
@@ -189,23 +184,33 @@ export function GameScreen() {
         })}
       </div>
       {locked && (
-        <div className="card mt-4 p-4">
+        <div className="feedback-panel">
           <p className="font-semibold">{statusText}</p>
-          <p className="mt-2 text-sm leading-relaxed">{question.explanation}</p>
+          <p className="mt-2 text-sm leading-relaxed">
+            {showMore || !explanationLong ? question.explanation : `${question.explanation.slice(0, 140).trim()}…`}
+          </p>
           <p className="muted mt-2 text-sm">{question.scriptureReferences.join(' · ')}</p>
-          <div className="mt-4 grid gap-2">
-            <button className="btn btn-ghost" onClick={() => void openScripture()}>Read Scripture</button>
-            <button className="btn btn-gold" onClick={next}>
+          <div className="mt-3 flex flex-wrap gap-3 text-sm">
+            {explanationLong && (
+              <button className="text-action" onClick={() => setShowMore((value) => !value)}>
+                {showMore ? 'Show Less' : 'Read More'}
+              </button>
+            )}
+            <button className="text-action" onClick={() => void openScripture()}>Read Scripture</button>
+          </div>
+          <div className="next-dock">
+            <button className="btn btn-gold next-question w-full" onClick={next}>
               {activeGame.currentIndex + 1 >= activeGame.questions.length ? 'See Results' : 'Next Question'}
             </button>
           </div>
         </div>
       )}
       {showScripture && (
-        <div className="fixed inset-0 z-20 flex items-end justify-center bg-black/40 p-4">
-          <div className="card flex max-h-[80dvh] w-full max-w-lg flex-col p-4">
+        <div className="sheet-backdrop" onClick={() => setShowScripture(false)}>
+          <div className="sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="sheet-handle" aria-hidden="true" />
             <h2 className="serif text-2xl">Read Scripture</h2>
-            <pre className="mt-3 flex-1 overflow-auto whitespace-pre-wrap font-sans text-sm leading-relaxed">{passage}</pre>
+            <pre className="mt-3 max-h-[50dvh] overflow-auto whitespace-pre-wrap font-sans text-sm leading-relaxed">{passage}</pre>
             <button className="btn btn-navy mt-4 w-full" onClick={() => setShowScripture(false)}>Return to Game</button>
           </div>
         </div>

@@ -5,7 +5,7 @@ export function AboutScreen() {
   const navigate = useNavigate()
   return (
     <div className="screen">
-      <button className="btn btn-ghost mb-4" onClick={() => navigate(-1)}>Back</button>
+      <button className="text-action mb-4" onClick={() => navigate(-1)}>Back</button>
       <h1 className="serif text-4xl">About Scripture Quest</h1>
       <p className="mt-3">{APP_TAGLINE}</p>
       <p className="mt-3 leading-relaxed">

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { createDefaultProgress } from '../services/progress'
 import { exportProgress, importProgress } from '../services/storage'
 import { useAppState } from '../state/AppState'
@@ -35,9 +35,12 @@ export function SettingsScreen() {
 
   return (
     <div className="screen">
-      <button className="btn btn-ghost mb-4" onClick={() => navigate(-1)}>Back</button>
+      <button className="text-action mb-4" onClick={() => navigate(-1)}>Back</button>
       <h1 className="serif text-4xl">Settings</h1>
-      <p className="muted mt-2">Progress is stored on this device and in this browser.</p>
+      <div className="mt-4 grid gap-2">
+        <Link className="btn btn-ghost text-center" to="/reading">Reading Challenge</Link>
+        <Link className="btn btn-ghost text-center" to="/about">About</Link>
+      </div>
       <label className="mt-4 block">
         Nickname
         <input

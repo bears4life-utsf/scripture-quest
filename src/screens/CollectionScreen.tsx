@@ -12,7 +12,7 @@ export function CollectionScreen() {
   return (
     <div className="screen">
       <h1 className="serif text-4xl">Collection</h1>
-      <p className="muted mt-2">{progress.unlockedCards.length} of {CHARACTER_CARDS.length} cards unlocked</p>
+      <p className="muted mt-2">{progress.unlockedCards.length}/{CHARACTER_CARDS.length}</p>
       <div className="mt-4 grid grid-cols-2 gap-3">
         {CHARACTER_CARDS.map((item) => {
           const isUnlocked = unlocked.has(item.id)

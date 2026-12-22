@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { loadManifest } from '../services/data'
 import { selectQuestions } from '../game/selection'
+import { confirmReplaceGame } from '../game/start'
 import { useAppState } from '../state/AppState'
 import type { AppDataManifest, PlayableCollectionId } from '../types'
 
 export function ReadingScreen() {
   const navigate = useNavigate()
-  const { bank, setActiveGame } = useAppState()
+  const { bank, activeGame, setActiveGame } = useAppState()
   const [manifest, setManifest] = useState<AppDataManifest | null>(null)
   const [collectionId, setCollectionId] = useState<PlayableCollectionId>('bom')
   const [book, setBook] = useState('1 Nephi')
@@ -38,6 +39,7 @@ export function ReadingScreen() {
       })
     })
     if (filtered.length === 0) return
+    if (!confirmReplaceGame(activeGame)) return
     const questions = selectQuestions({
       bank: filtered,
       collectionId,
@@ -64,11 +66,8 @@ export function ReadingScreen() {
 
   return (
     <div className="screen">
-      <button className="btn btn-ghost mb-4" onClick={() => navigate(-1)}>Back</button>
+      <button className="text-action mb-4" onClick={() => navigate(-1)}>Back</button>
       <h1 className="serif text-4xl">Reading Challenge</h1>
-      <p className="muted mt-2">
-        Choose a book and chapter range. An official weekly schedule can be added later from a verified JSON file; none is included yet.
-      </p>
       <label className="mt-4 block">
         Collection
         <select className="mt-1 min-h-11 w-full rounded-xl border border-[var(--line)] bg-transparent px-3" value={collectionId} onChange={(event) => {

@@ -65,6 +65,7 @@ export function createDefaultProgress(): PlayerProgress {
       haptics: true,
       reducedMotion: false,
       theme: 'light',
+      preferredCollection: 'all',
       preferredDifficulty: 'easy',
       preferredLength: 10,
       preferredTimer: 0,

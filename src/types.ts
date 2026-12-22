@@ -226,6 +226,7 @@ export interface PlayerSettings {
   haptics: boolean
   reducedMotion: boolean
   theme: 'light' | 'dark'
+  preferredCollection: CollectionId
   preferredDifficulty: DifficultyChoice
   preferredLength: 5 | 10 | 20
   preferredTimer: TimerOption

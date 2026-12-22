@@ -1,42 +1,64 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Flame, Settings } from 'lucide-react'
-import { COLLECTION_THEMES, themeFor } from '../config/collections'
-import { levelFromXp, titleForLevel } from '../config/scoring'
+import { ChevronDown, ChevronRight, Flame, Settings, Sun, Users } from 'lucide-react'
+import { COLLECTION_THEMES } from '../config/collections'
 import { CollectionArt } from '../illustrations/Collections'
 import { Logo } from '../illustrations/Logo'
-import { consecutivePlayDays, collectionMastery } from '../services/progress'
+import { consecutivePlayDays } from '../services/progress'
 import { todayKey } from '../game/rng'
+import { QUESTION_BANK_VERSION } from '../config/app'
+import { selectDailyQuestions } from '../game/selection'
+import {
+  confirmReplaceGame,
+  createStandardGame,
+  preferenceSummary,
+  quickPlaySettings,
+  unfinishedGameSummary,
+} from '../game/start'
 import { useAppState } from '../state/AppState'
-import { selectQuestions } from '../game/selection'
+import { GameSetupSheet } from '../components/GameSetupSheet'
+import type { CollectionId } from '../types'
 
-export function HomeScreen() {
+export function HomeScreen({ initialSetup }: { initialSetup?: CollectionId }) {
   const navigate = useNavigate()
-  const { progress, bank, setActiveGame } = useAppState()
-  const level = levelFromXp(progress.xp)
+  const { progress, bank, activeGame, setActiveGame, setLastResult } = useAppState()
   const today = todayKey()
-  const dailyDone = progress.dailyHistory.some((item) => item.date === today)
+  const daily = progress.dailyHistory.find((item) => item.date === today)
   const streak = consecutivePlayDays(progress)
+  const settings = quickPlaySettings(progress)
+  const [collectionsOpen, setCollectionsOpen] = useState(false)
+  const [setupCollection, setSetupCollection] = useState<CollectionId | null>(initialSetup ?? null)
 
-  function startQuickPlay() {
-    const questions = selectQuestions({
-      bank,
-      collectionId: 'all',
-      difficulty: progress.settings.preferredDifficulty,
-      mode: 'mixed',
-      length: 10,
-      seenQuestionIds: progress.stats.seenQuestionIds,
-      missedQuestionIds: progress.stats.missedQuestionIds,
-    })
+  function startPlayNow() {
+    if (!confirmReplaceGame(activeGame)) return
+    const game = createStandardGame({ bank, progress, settings })
+    if (!game) return
+    setActiveGame(game)
+    navigate('/game')
+  }
+
+  function continueGame() {
+    if (!activeGame) return
+    if (activeGame.kind === 'family' && activeGame.family?.phase === 'pass') {
+      navigate('/family/pass')
+      return
+    }
+    navigate('/game')
+  }
+
+  function startDaily() {
+    if (daily) {
+      const result = progress.recentGames.find((item) => item.kind === 'daily' && item.dailyDate === today)
+      if (result) setLastResult(result)
+      navigate('/daily')
+      return
+    }
+    if (!confirmReplaceGame(activeGame)) return
+    const questions = selectDailyQuestions(bank, today, QUESTION_BANK_VERSION)
     setActiveGame({
       id: crypto.randomUUID(),
-      kind: 'standard',
-      settings: {
-        collectionId: 'all',
-        difficulty: progress.settings.preferredDifficulty,
-        mode: 'mixed',
-        length: 10,
-        timer: progress.settings.preferredTimer,
-      },
+      kind: 'daily',
+      settings: { collectionId: 'all', difficulty: 'mixed', mode: 'mixed', length: 5, timer: 0 },
       questions,
       currentIndex: 0,
       score: 0,
@@ -44,82 +66,93 @@ export function HomeScreen() {
       bestStreak: 0,
       answers: [],
       startedAt: new Date().toISOString(),
+      dailyDate: today,
+      dailyScored: true,
       rewardClaimed: false,
     })
     navigate('/game')
   }
 
   return (
-    <div className="screen">
-      <header className="mb-5 flex items-center justify-between gap-3">
+    <div className="screen home-screen">
+      <header className="home-header">
         <div className="flex items-center gap-3">
-          <Logo />
-          <div>
-            <p className="serif text-2xl leading-none">Scripture Quest</p>
-            <p className="muted text-sm">{titleForLevel(level)} · Level {level}</p>
-          </div>
+          <Logo size={40} />
+          <p className="serif text-2xl leading-none">Scripture Quest</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="card flex min-h-11 items-center gap-1 px-3 text-sm">
-            <Flame size={16} className="gold" />
-            {streak}
-          </div>
-          <Link to="/settings" className="btn btn-ghost flex min-h-11 min-w-11 items-center justify-center" aria-label="Settings">
+          {streak > 0 && (
+            <div className="streak-pill" aria-label={`${streak} day streak`}>
+              <Flame size={15} className="gold" />
+              {streak}
+            </div>
+          )}
+          <Link to="/settings" className="icon-btn" aria-label="Settings">
             <Settings size={18} />
           </Link>
         </div>
       </header>
 
-      <section className="featured-card mb-4 overflow-hidden p-5">
-        <p className="text-sm uppercase tracking-[0.18em] text-[var(--gold)]">Daily Challenge</p>
-        <h1 className="serif mt-1 text-3xl text-[#f8f5ed]">Five questions for today</h1>
-        <p className="mt-2 text-sm">
-          {dailyDone ? 'Completed. Practice again without duplicate rewards.' : 'Two easy, two medium, one hard. Same challenge for every player today.'}
-        </p>
-        <div className="mt-4 flex items-center justify-between text-sm">
-          <span>Streak {progress.stats.currentDailyStreak} days</span>
-          <span>{dailyDone ? 'Done today' : 'Not yet played'}</span>
+      {activeGame ? (
+        <div className="mt-8">
+          <button className="btn btn-gold play-now" onClick={continueGame}>Continue Game</button>
+          <p className="preference-line">{unfinishedGameSummary(activeGame)}</p>
+          <button className="text-action" onClick={startPlayNow}>Start New Game</button>
         </div>
-        <button className="btn btn-gold mt-4 w-full" onClick={() => navigate('/daily')}>
-          {dailyDone ? 'Review Daily Challenge' : 'Start Challenge'}
-        </button>
-      </section>
+      ) : (
+        <div className="mt-8">
+          <button className="btn btn-gold play-now" onClick={startPlayNow}>Play Now</button>
+          <button className="preference-line" onClick={() => setSetupCollection(settings.collectionId)}>
+            {preferenceSummary(settings)}
+          </button>
+        </div>
+      )}
 
-      <button className="btn btn-navy mb-6 w-full text-lg" onClick={startQuickPlay}>
-        Quick Play
+      <button className="daily-card mt-6" onClick={startDaily}>
+        <span className="daily-icon"><Sun size={18} /></span>
+        <span className="flex-1 text-left">
+          <span className="block font-semibold">Daily Challenge</span>
+          <span className="block text-sm text-[#e7dcc6]">
+            {daily ? `${daily.correct}/5 correct · Completed` : '5 questions'}
+          </span>
+        </span>
+        <ChevronRight size={18} />
       </button>
 
-      <div className="mb-3 flex items-end justify-between">
-        <h2 className="serif text-2xl">Scripture Collections</h2>
-        <span className="muted text-sm">Choose a path</span>
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        {COLLECTION_THEMES.map((collection) => {
-          const mastery =
-            collection.id === 'all'
-              ? Math.round(
-                  (['bom', 'ot', 'nt', 'dc', 'pgp'] as const).reduce(
-                    (sum, id) => sum + collectionMastery(progress, bank, id),
-                    0,
-                  ) / 5,
-                )
-              : collectionMastery(progress, bank, collection.id)
-          return (
+      <button className="family-row mt-3" onClick={() => navigate('/family')}>
+        <Users size={18} />
+        Family Mode
+      </button>
+
+      <button
+        className="choose-row mt-5"
+        onClick={() => setCollectionsOpen((value) => !value)}
+        aria-expanded={collectionsOpen}
+      >
+        Choose a Scripture
+        <ChevronDown size={18} className={collectionsOpen ? 'rotate-180' : ''} />
+      </button>
+
+      {collectionsOpen && (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {COLLECTION_THEMES.map((collection) => (
             <button
               key={collection.id}
-              className="card overflow-hidden p-3 text-left"
-              onClick={() => navigate(`/setup/${collection.id}`)}
+              className="card collection-card"
+              onClick={() => setSetupCollection(collection.id)}
             >
-              <CollectionArt id={collection.id} />
+              <CollectionArt id={collection.id} className="h-14 w-full" />
               <p className="mt-2 font-semibold leading-tight">{collection.name}</p>
-              <p className="muted mt-1 text-xs">Mastery {mastery}%</p>
-              <div className="progress-track mt-2">
-                <div className="progress-fill" style={{ width: `${mastery}%`, background: themeFor(collection.id).accent }} />
-              </div>
             </button>
-          )
-        })}
-      </div>
+          ))}
+        </div>
+      )}
+
+      <GameSetupSheet
+        collectionId={setupCollection ?? 'all'}
+        open={setupCollection !== null}
+        onClose={() => setSetupCollection(null)}
+      />
     </div>
   )
 }

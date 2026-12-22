@@ -4,12 +4,13 @@ import { CHARACTER_CARDS } from '../config/cards'
 import { PLAYABLE_COLLECTIONS, themeFor } from '../config/collections'
 import { levelFromXp, titleForLevel } from '../config/scoring'
 import { selectQuestions } from '../game/selection'
+import { confirmReplaceGame } from '../game/start'
 import { achievementProgress, collectionMastery, consecutivePlayDays } from '../services/progress'
 import { useAppState } from '../state/AppState'
 
 export function StatsScreen() {
   const navigate = useNavigate()
-  const { progress, bank, setActiveGame } = useAppState()
+  const { progress, bank, activeGame, setActiveGame } = useAppState()
   const accuracy = progress.stats.questionsAnswered
     ? Math.round((progress.stats.correctAnswers / progress.stats.questionsAnswered) * 100)
     : 0
@@ -17,6 +18,7 @@ export function StatsScreen() {
   function practiceMissed() {
     const missed = bank.filter((question) => progress.stats.missedQuestionIds.includes(question.id))
     if (missed.length === 0) return
+    if (!confirmReplaceGame(activeGame)) return
     const questions = selectQuestions({
       bank: missed,
       collectionId: 'all',
@@ -42,10 +44,7 @@ export function StatsScreen() {
 
   return (
     <div className="screen">
-      <h1 className="serif text-4xl">Statistics</h1>
-      <p className="muted mt-2">
-        Mastery counts unique verified facts you have answered correctly, not repeated attempts at the same fact.
-      </p>
+      <h1 className="serif text-4xl">Stats</h1>
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Stat label="Games" value={String(progress.stats.gamesPlayed)} />
         <Stat label="Answered" value={String(progress.stats.questionsAnswered)} />

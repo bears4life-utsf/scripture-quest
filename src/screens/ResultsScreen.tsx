@@ -2,28 +2,24 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CHARACTER_CARDS } from '../config/cards'
 import { ACHIEVEMENTS } from '../config/achievements'
-import { levelFromXp, titleForLevel, xpForLevel } from '../config/scoring'
+import { createStandardGame } from '../game/start'
 import { dailyShareText, gameShareText, shareText, dayNumber } from '../services/share'
 import { useAppState } from '../state/AppState'
 
 export function ResultsScreen() {
   const navigate = useNavigate()
-  const { lastResult, progress, newCards, newAchievements } = useAppState()
+  const { lastResult, progress, bank, newCards, newAchievements, setActiveGame } = useAppState()
   const [review, setReview] = useState(false)
+  const [details, setDetails] = useState(false)
   const [shareStatus, setShareStatus] = useState('')
 
   if (!lastResult) {
     return (
       <div className="screen">
-        <p>No results to show.</p>
-        <button className="btn btn-navy mt-4" onClick={() => navigate('/')}>Return Home</button>
+        <button className="btn btn-navy" onClick={() => navigate('/')}>Home</button>
       </div>
     )
   }
-
-  const level = levelFromXp(progress.xp)
-  const nextXp = xpForLevel(level + 1)
-  const prevXp = xpForLevel(level)
 
   async function share() {
     if (!lastResult) return
@@ -37,57 +33,76 @@ export function ResultsScreen() {
           })
         : gameShareText({ score: lastResult.score, correct: lastResult.correct, total: lastResult.total })
     const status = await shareText(text)
-    setShareStatus(status === 'copied' ? 'Copied to clipboard' : status === 'shared' ? 'Shared' : 'Unable to share')
+    setShareStatus(status === 'copied' ? 'Copied' : status === 'shared' ? 'Shared' : 'Unable to share')
+  }
+
+  function playAgain() {
+    if (!lastResult) return
+    if (lastResult.kind === 'daily') {
+      navigate('/daily')
+      return
+    }
+    if (lastResult.kind === 'family') {
+      navigate('/family')
+      return
+    }
+    const game = createStandardGame({ bank, progress, settings: lastResult.settings })
+    if (!game) {
+      navigate('/')
+      return
+    }
+    setActiveGame(game)
+    navigate('/game')
   }
 
   return (
-    <div className="screen">
-      <p className="text-sm uppercase tracking-[0.16em] text-[var(--gold)]">Quest Complete</p>
-      <h1 className="serif text-4xl">{lastResult.perfect ? 'A perfect journey' : 'Well traveled'}</h1>
-      <div className="mt-4 grid grid-cols-2 gap-3">
-        <Stat label="Score" value={String(lastResult.score)} />
-        <Stat label="Correct" value={`${lastResult.correct}/${lastResult.total}`} />
-        <Stat label="Accuracy" value={`${lastResult.accuracy}%`} />
-        <Stat label="Best Streak" value={String(lastResult.bestStreak)} />
-        <Stat label="XP Earned" value={String(lastResult.xpEarned)} />
-        <Stat label="Level" value={`${level} · ${titleForLevel(level)}`} />
-      </div>
-      {lastResult.personalBest && <p className="mt-3 font-semibold text-[var(--success)]">New personal best</p>}
-      <div className="progress-track mt-4">
-        <div className="progress-fill" style={{ width: `${Math.min(100, ((progress.xp - prevXp) / Math.max(1, nextXp - prevXp)) * 100)}%` }} />
-      </div>
-      {newCards.length > 0 && (
-        <section className="card mt-4 p-4">
-          <h2 className="serif text-2xl">New cards</h2>
+    <div className="screen results-screen">
+      <p className="serif results-score">{lastResult.correct}/{lastResult.total}</p>
+      <h1 className="serif mt-2 text-3xl">{lastResult.perfect ? 'Perfect' : lastResult.correct >= lastResult.total / 2 ? 'Well done' : 'Keep going'}</h1>
+      <p className="muted mt-2">+{lastResult.xpEarned} XP</p>
+      {lastResult.personalBest && <p className="mt-2 font-semibold text-[var(--success)]">New personal best</p>}
+
+      {(newCards.length > 0 || newAchievements.length > 0) && (
+        <section className="card mt-5 p-4">
           {newCards.map((id) => (
-            <p key={id}>{CHARACTER_CARDS.find((card) => card.id === id)?.name}</p>
+            <p key={id}>New card · {CHARACTER_CARDS.find((card) => card.id === id)?.name}</p>
           ))}
-        </section>
-      )}
-      {newAchievements.length > 0 && (
-        <section className="card mt-4 p-4">
-          <h2 className="serif text-2xl">Achievements</h2>
           {newAchievements.map((id) => (
-            <p key={id}>{ACHIEVEMENTS.find((item) => item.id === id)?.name}</p>
+            <p key={id}>Achievement · {ACHIEVEMENTS.find((item) => item.id === id)?.name}</p>
           ))}
         </section>
       )}
+
       {lastResult.familyPlayers && (
         <section className="card mt-4 p-4">
-          <h2 className="serif text-2xl">Family scoreboard</h2>
           {lastResult.familyPlayers.map((player) => (
-            <p key={player.id}>{player.name}: {player.score}</p>
+            <p key={player.id} className="flex justify-between py-1">
+              <span>{player.name}</span>
+              <span>{player.score}</span>
+            </p>
           ))}
         </section>
       )}
-      <div className="mt-5 grid gap-2">
-        <button className="btn btn-gold" onClick={() => navigate(lastResult.kind === 'daily' ? '/daily' : `/setup/${lastResult.settings.collectionId}`)}>Play Again</button>
-        <button className="btn btn-navy" onClick={() => setReview((value) => !value)}>Review Answers</button>
-        <button className="btn btn-ghost" onClick={() => navigate('/play')}>Change Game</button>
-        <button className="btn btn-ghost" onClick={() => void share()}>Share Results</button>
-        <button className="btn btn-ghost" onClick={() => navigate('/')}>Return Home</button>
+
+      <div className="mt-6 grid gap-2">
+        <button className="btn btn-gold" onClick={playAgain}>Play Again</button>
+        <button className="btn btn-ghost" onClick={() => void share()}>Share</button>
+        <button className="btn btn-ghost" onClick={() => setReview((value) => !value)}>Review Answers</button>
+        <button className="btn btn-ghost" onClick={() => navigate('/')}>Home</button>
       </div>
       {shareStatus && <p className="muted mt-2 text-sm">{shareStatus}</p>}
+
+      <button className="text-action mt-4" onClick={() => setDetails((value) => !value)}>
+        {details ? 'Hide details' : 'Details'}
+      </button>
+      {details && (
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <div className="card p-3"><p className="muted text-xs">Score</p><p className="font-semibold">{lastResult.score}</p></div>
+          <div className="card p-3"><p className="muted text-xs">Accuracy</p><p className="font-semibold">{lastResult.accuracy}%</p></div>
+          <div className="card p-3"><p className="muted text-xs">Best Streak</p><p className="font-semibold">{lastResult.bestStreak}</p></div>
+        </div>
+      )}
+
       {review && (
         <div className="mt-5 grid gap-3">
           {lastResult.answers.map((answer, index) => (
@@ -101,15 +116,6 @@ export function ResultsScreen() {
           ))}
         </div>
       )}
-    </div>
-  )
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="card p-3">
-      <p className="muted text-xs">{label}</p>
-      <p className="text-lg font-semibold">{value}</p>
     </div>
   )
 }
