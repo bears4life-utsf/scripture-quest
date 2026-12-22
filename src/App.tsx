@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'r
 import { ChartColumn, House, Library } from 'lucide-react'
 import { AppStateProvider, useAppState } from './state/AppState'
 import { HomeScreen } from './screens/HomeScreen'
+import { PlayScreen } from './screens/PlayScreen'
 import { SetupScreen } from './screens/SetupScreen'
 import { GameScreen } from './screens/GameScreen'
 import { ResultsScreen } from './screens/ResultsScreen'
@@ -43,7 +44,7 @@ function Shell() {
       <div className={`app-frame layout-${layoutFor(location.pathname)}`}>
         <Routes>
           <Route path="/" element={<HomeScreen />} />
-          <Route path="/play" element={<Navigate to="/" replace />} />
+          <Route path="/play" element={<PlayScreen />} />
           <Route path="/setup/:collectionId" element={<SetupScreen />} />
           <Route path="/game" element={<GameScreen />} />
           <Route path="/results" element={<ResultsScreen />} />
@@ -60,7 +61,7 @@ function Shell() {
         </Routes>
         {!hideNav && (
           <nav className="bottom-nav" aria-label="Primary">
-            <NavButton to="/" label="Home" icon={<House size={18} />} active={location.pathname === '/' || location.pathname.startsWith('/setup')} />
+            <NavButton to="/" label="Home" icon={<House size={18} />} active={location.pathname === '/' || location.pathname === '/play' || location.pathname.startsWith('/setup')} />
             <NavButton to="/collection" label="Collection" icon={<Library size={18} />} active={location.pathname === '/collection'} />
             <NavButton to="/stats" label="Stats" icon={<ChartColumn size={18} />} active={location.pathname === '/stats'} />
           </nav>

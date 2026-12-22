@@ -165,6 +165,44 @@ h1, h2, h3, .serif { font-family: "Cormorant Garamond", Georgia, serif; }
   font-weight: 600;
 }
 
+.featured-card {
+  background: var(--navy);
+  color: #f8f5ed;
+  border: 1px solid rgba(214, 173, 96, 0.28);
+  border-radius: 22px;
+  box-shadow: var(--shadow);
+}
+
+.featured-card .muted,
+.featured-card p {
+  color: #e7dcc6;
+}
+
+.featured-card h1 {
+  color: #f8f5ed;
+}
+
+.featured-card .daily-kicker {
+  color: var(--gold);
+}
+
+.setup-field {
+  display: grid;
+  gap: 8px;
+  font-weight: 700;
+}
+
+.setup-field select {
+  min-height: 48px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 12px;
+  font-weight: 600;
+}
+
 .daily-card {
   width: 100%;
   min-height: 68px;
