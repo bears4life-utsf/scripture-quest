@@ -1,0 +1,26 @@
+import type { AchievementDef } from '../types'
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  { id: 'first-steps', name: 'First Steps', description: 'Complete your first game.', icon: 'footprints', target: 1 },
+  { id: 'perfect-ten', name: 'Perfect Ten', description: 'Answer 10 questions correctly in one 10-question game.', icon: 'sparkles', target: 1 },
+  { id: 'on-fire', name: 'On Fire', description: 'Get 10 consecutive correct answers.', icon: 'flame', target: 10 },
+  { id: 'dedicated-reader', name: 'Dedicated Reader', description: 'Play seven consecutive days.', icon: 'calendar', target: 7 },
+  { id: 'thirty-days', name: 'Thirty Days', description: 'Play 30 consecutive days.', icon: 'calendar-days', target: 30 },
+  { id: 'bom-scholar', name: 'Book of Mormon Scholar', description: 'Master 40 unique Book of Mormon facts.', icon: 'book', target: 40 },
+  { id: 'ot-scholar', name: 'Old Testament Scholar', description: 'Master 40 unique Old Testament facts.', icon: 'book', target: 40 },
+  { id: 'nt-scholar', name: 'New Testament Scholar', description: 'Master 40 unique New Testament facts.', icon: 'book', target: 40 },
+  { id: 'dc-scholar', name: 'Doctrine and Covenants Scholar', description: 'Master 25 unique Doctrine and Covenants facts.', icon: 'book', target: 25 },
+  { id: 'pgp-scholar', name: 'Pearl of Great Price Scholar', description: 'Master 20 unique Pearl of Great Price facts.', icon: 'book', target: 20 },
+  { id: 'explorer', name: 'Explorer', description: 'Play every scripture collection.', icon: 'compass', target: 5 },
+  { id: 'family-champion', name: 'Family Champion', description: 'Win a family game.', icon: 'users', target: 1 },
+  { id: 'collector', name: 'Collector', description: 'Unlock 10 character cards.', icon: 'layers', target: 10 },
+  { id: 'master-collector', name: 'Master Collector', description: 'Unlock every available card.', icon: 'gem', target: 32 },
+  { id: 'daily-devotion', name: 'Daily Devotion', description: 'Complete seven daily challenges.', icon: 'sun', target: 7 },
+  { id: 'against-the-odds', name: 'Against the Odds', description: 'Complete a perfect hard game.', icon: 'shield', target: 1 },
+  { id: 'century', name: 'Century', description: 'Answer 100 questions correctly.', icon: 'award', target: 100 },
+  { id: 'thousand-club', name: 'Thousand Club', description: 'Answer 1,000 questions correctly.', icon: 'trophy', target: 1000 },
+  { id: 'quick-study', name: 'Quick Study', description: 'Complete 10 games.', icon: 'zap', target: 10 },
+  { id: 'daily-first', name: 'Shared Dawn', description: 'Complete your first Daily Challenge.', icon: 'sunrise', target: 1 },
+  { id: 'perfect-daily', name: 'Perfect Day', description: 'Answer all five Daily Challenge questions correctly.', icon: 'star', target: 1 },
+  { id: 'reader-path', name: 'Open Book', description: 'Read scripture from a question explanation.', icon: 'book-open', target: 1 },
+]

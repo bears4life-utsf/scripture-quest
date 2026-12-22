@@ -1,0 +1,18 @@
+{
+  "name": "Scripture Quest",
+  "short_name": "Scripture Quest",
+  "description": "Explore the scriptures. Test your knowledge.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101C30",
+  "theme_color": "#101C30",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
