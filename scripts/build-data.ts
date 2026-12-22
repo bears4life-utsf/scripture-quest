@@ -191,6 +191,7 @@ const duplicatePassages = Object.entries(normalizedIndex)
   .map(([text, ids]) => ({ text, ids }))
 
 mkdirSync(resolve(root, 'scripts/content'), { recursive: true })
+mkdirSync(resolve(root, 'reports'), { recursive: true })
 
 writeFileSync(
   resolve(root, 'scripts/content/scripture-lookup.json'),
