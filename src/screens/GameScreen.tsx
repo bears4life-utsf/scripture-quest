@@ -6,6 +6,7 @@ import { typeLabel } from '../game/selection'
 import { playTone, vibrate } from '../services/feedback'
 import { findPassage, loadScripture } from '../services/data'
 import { applyAnswerStats, finalizeGame, markScriptureRead } from '../services/progress'
+import { LeaveGameSheet } from '../components/LeaveGameSheet'
 import { useAppState } from '../state/AppState'
 import type { AnswerRecord, QuestionType } from '../types'
 
@@ -33,6 +34,7 @@ export function GameScreen() {
   const [selected, setSelected] = useState<string | null>(null)
   const [locked, setLocked] = useState(false)
   const [showScripture, setShowScripture] = useState(false)
+  const [showLeave, setShowLeave] = useState(false)
   const [showMore, setShowMore] = useState(false)
   const [passage, setPassage] = useState<string>('')
   const [timeLeft, setTimeLeft] = useState<number>(activeGame?.settings.timer ?? 0)
@@ -52,6 +54,7 @@ export function GameScreen() {
     setSelected(existing?.selectedAnswer ?? null)
     setLocked(Boolean(existing))
     setShowScripture(false)
+    setShowLeave(false)
     setShowMore(false)
     setPointsBurst(null)
     setStreakNote(null)
@@ -59,14 +62,14 @@ export function GameScreen() {
   }, [activeGame?.currentIndex, activeGame?.settings.timer])
 
   useEffect(() => {
-    if (!activeGame?.settings.timer || locked) return
+    if (!activeGame?.settings.timer || locked || showLeave || showScripture) return
     if (timeLeft <= 0) {
       submit(null)
       return
     }
     const timer = window.setTimeout(() => setTimeLeft((value) => value - 1), 1000)
     return () => window.clearTimeout(timer)
-  }, [timeLeft, locked, activeGame?.settings.timer])
+  }, [timeLeft, locked, showLeave, showScripture, activeGame?.settings.timer])
 
   const familyPlayer = activeGame?.family?.players[activeGame.family.currentPlayerIndex]
 
@@ -184,7 +187,7 @@ export function GameScreen() {
   return (
     <div className={`screen gameplay ${reduceMotion ? 'reduce-motion' : ''}`}>
       <div className="game-top">
-        <button className="icon-btn" onClick={() => navigate('/')} aria-label="Exit game">
+        <button className="icon-btn" onClick={() => setShowLeave(true)} aria-label="Leave game">
           <X size={18} />
         </button>
         <p className="game-count">{activeGame.currentIndex + 1} of {activeGame.questions.length}</p>
@@ -250,6 +253,17 @@ export function GameScreen() {
             </button>
           </div>
         </div>
+      )}
+      {showLeave && (
+        <LeaveGameSheet
+          onKeepPlaying={() => setShowLeave(false)}
+          onLeave={() => navigate('/')}
+          onQuit={() => {
+            setLastResult(null)
+            setActiveGame(null)
+            navigate('/')
+          }}
+        />
       )}
       {showScripture && (
         <div className="sheet-backdrop" onClick={() => setShowScripture(false)}>

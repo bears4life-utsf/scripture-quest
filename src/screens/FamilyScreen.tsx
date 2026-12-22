@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, X } from 'lucide-react'
 import { COLLECTION_THEMES } from '../config/collections'
 import { selectQuestions } from '../game/selection'
 import { confirmReplaceGame } from '../game/start'
+import { LeaveGameSheet } from '../components/LeaveGameSheet'
 import { useAppState } from '../state/AppState'
 import type { CollectionId, Difficulty, FamilyPlayer } from '../types'
 
@@ -123,7 +124,8 @@ export function FamilyScreen() {
 
 export function FamilyPassScreen() {
   const navigate = useNavigate()
-  const { activeGame, setActiveGame } = useAppState()
+  const { activeGame, setActiveGame, setLastResult } = useAppState()
+  const [showLeave, setShowLeave] = useState(false)
   const player = activeGame?.family?.players[activeGame.family.currentPlayerIndex]
   if (!activeGame?.family || !player) {
     return (
@@ -133,17 +135,33 @@ export function FamilyPassScreen() {
     )
   }
   return (
-    <div className="screen gameplay flex min-h-[80dvh] flex-col items-center justify-center text-center">
-      <h1 className="serif text-4xl">{player.name}’s Turn</h1>
-      <button
-        className="btn btn-gold mt-8 w-full max-w-sm text-lg"
-        onClick={() => {
-          setActiveGame({ ...activeGame, family: { ...activeGame.family!, phase: 'question' } })
-          navigate('/game')
-        }}
-      >
-        I’m Ready
+    <div className="screen gameplay">
+      <button className="icon-btn" onClick={() => setShowLeave(true)} aria-label="Leave game">
+        <X size={18} />
       </button>
+      <div className="flex min-h-[70dvh] flex-col items-center justify-center text-center">
+        <h1 className="serif text-4xl">{player.name}’s Turn</h1>
+        <button
+          className="btn btn-gold mt-8 w-full max-w-sm text-lg"
+          onClick={() => {
+            setActiveGame({ ...activeGame, family: { ...activeGame.family!, phase: 'question' } })
+            navigate('/game')
+          }}
+        >
+          I’m Ready
+        </button>
+      </div>
+      {showLeave && (
+        <LeaveGameSheet
+          onKeepPlaying={() => setShowLeave(false)}
+          onLeave={() => navigate('/')}
+          onQuit={() => {
+            setLastResult(null)
+            setActiveGame(null)
+            navigate('/')
+          }}
+        />
+      )}
     </div>
   )
 }

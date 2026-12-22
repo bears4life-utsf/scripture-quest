@@ -179,6 +179,18 @@ h1, h2, h3, .serif { font-family: "Cormorant Garamond", Georgia, serif; }
   font-size: 14px;
 }
 
+.quit-game {
+  display: flex;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.leave-actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+}
+
 .text-action {
   display: inline-flex;
   align-items: center;

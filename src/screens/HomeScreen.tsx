@@ -1,14 +1,17 @@
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Flame, Settings, Users } from 'lucide-react'
 import { Logo } from '../illustrations/Logo'
 import { consecutivePlayDays } from '../services/progress'
 import { todayKey } from '../game/rng'
 import { unfinishedGameSummary } from '../game/start'
+import { LeaveGameSheet } from '../components/LeaveGameSheet'
 import { useAppState } from '../state/AppState'
 
 export function HomeScreen() {
   const navigate = useNavigate()
-  const { progress, activeGame } = useAppState()
+  const { progress, activeGame, setActiveGame } = useAppState()
+  const [showQuit, setShowQuit] = useState(false)
   const today = todayKey()
   const dailyDone = progress.dailyHistory.some((item) => item.date === today)
   const streak = consecutivePlayDays(progress)
@@ -46,6 +49,7 @@ export function HomeScreen() {
         <div className="mt-6">
           <button className="btn btn-gold play-now" onClick={continueGame}>Continue Game</button>
           <p className="preference-line">{unfinishedGameSummary(activeGame)}</p>
+          <button className="text-action quit-game" onClick={() => setShowQuit(true)}>Quit Game</button>
         </div>
       )}
 
@@ -72,6 +76,17 @@ export function HomeScreen() {
         <Users size={18} />
         Family Mode
       </button>
+
+      {showQuit && activeGame && (
+        <LeaveGameSheet
+          canLeave={false}
+          onKeepPlaying={() => setShowQuit(false)}
+          onQuit={() => {
+            setActiveGame(null)
+            setShowQuit(false)
+          }}
+        />
+      )}
     </div>
   )
 }
