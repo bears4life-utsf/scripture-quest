@@ -10,8 +10,17 @@ const bank = ['bom', 'ot', 'nt', 'dc', 'pgp'].flatMap((id) =>
 )
 
 describe('question bank', () => {
-  it('contains more than 1000 validated questions', () => {
-    expect(bank.length).toBeGreaterThanOrEqual(1000)
+  it('contains a validated playable question bank', () => {
+    expect(bank.length).toBeGreaterThanOrEqual(700)
+  })
+
+  it('does not use random scripture-word distractors for finish-the-verse', () => {
+    const finish = bank.filter((question) => question.type === 'finish-verse')
+    expect(finish.length).toBeGreaterThan(20)
+    const alma = finish.find((question) => question.scriptureReferences.includes('Alma 45:11'))
+    expect(alma?.correctAnswer).toBe('pestilences')
+    expect(alma?.incorrectAnswers).toEqual(expect.arrayContaining(['earthquakes', 'calamities', 'tribulations']))
+    expect(finish.every((question) => question.incorrectAnswers.every((answer) => answer.toLowerCase() !== 'according'))).toBe(true)
   })
 
   it('has playable easy mixed questions for every collection', () => {

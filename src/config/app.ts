@@ -2,7 +2,7 @@ export const APP_NAME = 'Scripture Quest'
 export const APP_TAGLINE = 'Explore the scriptures. Test your knowledge.'
 export const APP_PUBLISHER = 'Big Sand Labs'
 export const APP_VERSION = '1.0.0'
-export const QUESTION_BANK_VERSION = '1.0.0'
+export const QUESTION_BANK_VERSION = '2.0.0'
 export const PROGRESS_SCHEMA_VERSION = 1
 export const STORAGE_KEY = 'scripture-quest.progress.v1'
 export const APP_URL = typeof window !== 'undefined' ? window.location.href.split('#')[0] : './'

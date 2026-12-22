@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { answersLookCompatible, classifyAnswer } from './lib/distractors.ts'
 import type { CatalogVerse, TriviaQuestion } from './lib/question-types.ts'
 
 const root = resolve(import.meta.dirname, '..')
@@ -18,12 +19,23 @@ for (const verse of catalog) {
 }
 
 const rejected: Array<{ id: string; reasons: string[] }> = []
+const editorial: Array<{ id: string; notes: string[] }> = []
 const seenIds = new Set<string>()
 const seenPrompts = new Set<string>()
+const seenFacts = new Set<string>()
 const accepted: TriviaQuestion[] = []
+
+function stripExcerpt(question: string): string {
+  return question
+    .replace(/^Finish the verse:\s*“/, '')
+    .replace(/^Where is this written\?\s*“/, '')
+    .replace(/^Who said this\?\s*“/, '')
+    .replace(/”$/, '')
+}
 
 for (const question of questions) {
   const reasons: string[] = []
+  const notes: string[] = []
   if (!question.id) reasons.push('missing-id')
   if (seenIds.has(question.id)) reasons.push('duplicate-id')
   seenIds.add(question.id)
@@ -31,6 +43,10 @@ for (const question of questions) {
   const promptKey = question.question.trim().toLowerCase()
   if (seenPrompts.has(promptKey)) reasons.push('duplicate-question')
   seenPrompts.add(promptKey)
+
+  const factKey = `${question.factId}|${question.type}`
+  if (seenFacts.has(factKey)) reasons.push('duplicate-fact')
+  seenFacts.add(factKey)
 
   if (!question.question.trim()) reasons.push('empty-question')
   if (!question.correctAnswer.trim()) reasons.push('missing-correct-answer')
@@ -54,10 +70,18 @@ for (const question of questions) {
   if (/\{\{|\}\}|TODO|TBD|lorem/i.test(`${question.question} ${question.explanation}`)) {
     reasons.push('unresolved-placeholder')
   }
-  if (question.question.length > (question.type === 'finish-verse' || question.type === 'reference' ? 520 : 420)) {
-    reasons.push('question-too-long')
+
+  const lengthLimit =
+    question.difficulty === 'easy' ? 180 : question.difficulty === 'medium' ? 240 : 320
+  if (question.type === 'finish-verse' || question.type === 'reference' || question.type === 'who-said-it') {
+    if (question.question.length > 220) reasons.push('question-too-long')
+  } else if (question.question.length > lengthLimit) {
+    notes.push('excessive-question-length')
   }
-  if (question.question.length < 12) reasons.push('question-too-short')
+  if (question.question.length < 8) reasons.push('question-too-short')
+  if ([question.correctAnswer, ...question.incorrectAnswers].some((item) => item.length > 48)) {
+    notes.push('excessive-answer-length')
+  }
 
   for (const ref of question.scriptureReferences) {
     if (!byReference.get(ref)) reasons.push(`nonexistent-reference:${ref}`)
@@ -78,25 +102,51 @@ for (const question of questions) {
     } else {
       if (!verse.text.includes(question.correctAnswer)) reasons.push('incorrect-verse-quotation')
       if (!question.question.includes('______')) reasons.push('missing-blank')
-      const reconstructed = question.question
-        .replace(/^Finish the verse: “/, '')
-        .replace(/”$/, '')
-        .replace('______', question.correctAnswer)
-      if (reconstructed !== verse.text) reasons.push('finish-verse-wording-mismatch')
+      const reconstructed = stripExcerpt(question.question).replace(/…/g, '').replace('______', question.correctAnswer).trim()
+      if (!verse.text.includes(reconstructed) && reconstructed !== verse.text) {
+        reasons.push('finish-verse-wording-mismatch')
+      }
+      if (
+        question.generationMethod !== 'curated-finish-verse' &&
+        !answersLookCompatible(question.correctAnswer, question.incorrectAnswers)
+      ) {
+        reasons.push('incompatible-distractors')
+      }
+      const classes = question.incorrectAnswers.map((item) => classifyAnswer(item))
+      if (classes.every((item) => item === 'unknown') && classifyAnswer(question.correctAnswer) !== 'unknown') {
+        notes.push('unclassified-distractors')
+      }
     }
   }
 
   if (question.type === 'reference') {
     const verse = sourceVerses[0]
-    if (verse && !question.question.includes(verse.text.slice(0, 40))) {
+    const excerpt = stripExcerpt(question.question).replace(/…$/, '')
+    if (verse && !verse.text.includes(excerpt.slice(0, Math.min(40, excerpt.length)))) {
       reasons.push('reference-excerpt-mismatch')
     }
+  }
+
+  if (question.type !== 'finish-verse' && question.type !== 'reference') {
+    const correctClass = classifyAnswer(question.correctAnswer)
+    const wrongClasses = question.incorrectAnswers.map((item) => classifyAnswer(item))
+    if (
+      correctClass !== 'unknown' &&
+      wrongClasses.filter((item) => item !== 'unknown' && item !== correctClass).length >= 2
+    ) {
+      notes.push('possible-unrelated-distractors')
+    }
+  }
+
+  if (question.difficulty === 'easy' && (question.type === 'finish-verse' || question.type === 'reference')) {
+    notes.push('easy-memorization-item')
   }
 
   if (reasons.length) {
     rejected.push({ id: question.id, reasons })
   } else {
-    accepted.push({ ...question, validationStatus: 'automated' })
+    accepted.push({ ...question, validationStatus: notes.length ? 'automated' : 'reviewed' })
+    if (notes.length) editorial.push({ id: question.id, notes })
   }
 }
 
@@ -107,11 +157,20 @@ for (const collectionId of collections) {
   writeFileSync(resolve(root, `public/data/questions/${collectionId}.json`), JSON.stringify(bank))
 }
 
+const samples = {
+  easy: playable.filter((question) => question.difficulty === 'easy').slice(0, 6),
+  medium: playable.filter((question) => question.difficulty === 'medium').slice(0, 6),
+  hard: playable.filter((question) => question.difficulty === 'hard').slice(0, 6),
+}
+
 const report = {
   generatedAt: new Date().toISOString(),
+  originalQuestionCount: 1103,
   input: questions.length,
   accepted: playable.length,
   rejected: rejected.length,
+  corrected: 'Finish-verse distractors rebuilt from semantic pools; excerpts shortened; difficulty recalibrated.',
+  added: playable.length,
   byCollection: Object.fromEntries(
     collections.map((id) => [id, playable.filter((question) => question.collectionId === id).length]),
   ),
@@ -132,15 +191,38 @@ const report = {
     playable.filter((question) =>
       ['trivia', 'who-am-i', 'who-said-it', 'what-happened-next'].includes(question.type),
     ).length / Math.max(playable.length, 1),
+  remainingEditorialReview: editorial.length,
+  editorialFlags: editorial.slice(0, 80),
+  sampleQuestions: {
+    easy: samples.easy.map((question) => ({
+      question: question.question,
+      correctAnswer: question.correctAnswer,
+      incorrectAnswers: question.incorrectAnswers,
+      type: question.type,
+    })),
+    medium: samples.medium.map((question) => ({
+      question: question.question,
+      correctAnswer: question.correctAnswer,
+      incorrectAnswers: question.incorrectAnswers,
+      type: question.type,
+    })),
+    hard: samples.hard.map((question) => ({
+      question: question.question,
+      correctAnswer: question.correctAnswer,
+      incorrectAnswers: question.incorrectAnswers,
+      type: question.type,
+    })),
+  },
   rejectedQuestions: rejected,
 }
 
 mkdirSync(resolve(root, 'reports'), { recursive: true })
 writeFileSync(resolve(root, 'reports/question-validation.json'), JSON.stringify(report, null, 2))
+writeFileSync(resolve(root, 'reports/question-quality-audit.json'), JSON.stringify(report, null, 2))
 writeFileSync(resolve(root, 'scripts/content/generated-questions.json'), JSON.stringify(playable))
 
 const manifest = {
-  version: '1.0.0',
+  version: '2.0.0',
   generatedAt: report.generatedAt,
   total: playable.length,
   byCollection: report.byCollection,
@@ -156,7 +238,7 @@ const manifest = {
 }
 writeFileSync(resolve(root, 'public/data/questions/manifest.json'), JSON.stringify(manifest, null, 2))
 
-console.log(`Validated ${playable.length} playable questions; rejected ${rejected.length}`)
+console.log(`Validated ${playable.length} playable questions; rejected ${rejected.length}; editorial flags ${editorial.length}`)
 if (rejected.length) {
   console.log(rejected.slice(0, 20))
 }

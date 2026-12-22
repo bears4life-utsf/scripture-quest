@@ -51,7 +51,7 @@ export function HomeScreen() {
 
       <section className="featured-card mt-6 p-5">
         <p className="daily-kicker text-sm uppercase tracking-[0.18em]">Daily Challenge</p>
-        <h1 className="serif mt-1 text-3xl text-[#f8f5ed]">Five questions for today</h1>
+        <h1 className="serif mt-1 text-3xl text-[#F8F6F0]">Five questions for today</h1>
         <p className="mt-2 text-sm">
           {dailyDone ? 'Completed. Practice again without duplicate rewards.' : 'Two easy, two medium, one hard. Same challenge for every player today.'}
         </p>

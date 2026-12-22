@@ -15,10 +15,12 @@
     "data:build": "tsx scripts/build-data.ts",
     "questions:generate": "tsx scripts/generate-questions.ts",
     "questions:validate": "tsx scripts/validate-questions.ts",
+    "questions:simulate": "tsx scripts/simulate-mixed.ts",
     "prepare:app": "npm run data:build && npm run questions:generate && npm run questions:validate"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.1",
+    "@fontsource/dm-sans": "^5.3.1",
     "@fontsource/source-sans-3": "^5.3.2",
     "lucide-react": "^1.95.0",
     "motion": "^15.0.3",

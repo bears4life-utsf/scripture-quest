@@ -1,22 +1,26 @@
 import { useNavigate } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { COLLECTION_THEMES } from '../config/collections'
 import { CollectionArt } from '../illustrations/Collections'
 
 export function PlayScreen() {
   const navigate = useNavigate()
   return (
-    <div className="screen">
-      <button className="text-action mb-4" onClick={() => navigate('/')}>Back</button>
-      <h1 className="serif text-4xl">Play Trivia</h1>
-      <div className="mt-5 grid grid-cols-2 gap-3">
+    <div className="screen play-screen">
+      <button className="back-btn" onClick={() => navigate('/')}>
+        <ChevronLeft size={20} />
+        Back
+      </button>
+      <h1 className="serif page-title">Choose a Scripture</h1>
+      <div className="collection-grid">
         {COLLECTION_THEMES.map((collection) => (
           <button
             key={collection.id}
-            className="card collection-card"
+            className="collection-card"
             onClick={() => navigate(`/setup/${collection.id}`)}
           >
-            <CollectionArt id={collection.id} className="h-16 w-full" />
-            <p className="mt-2 font-semibold leading-tight">{collection.name}</p>
+            <CollectionArt id={collection.id} />
+            <span className="collection-name">{collection.name}</span>
           </button>
         ))}
       </div>

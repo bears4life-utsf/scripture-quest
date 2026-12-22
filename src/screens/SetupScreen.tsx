@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import { ChevronDown, ChevronLeft } from 'lucide-react'
 import { themeFor } from '../config/collections'
+import { CollectionArt } from '../illustrations/Collections'
 import { availableQuestions, modeLabel } from '../game/selection'
 import { confirmReplaceGame, createStandardGame, rememberSettings } from '../game/start'
 import { useAppState } from '../state/AppState'
@@ -9,17 +11,35 @@ import type { CollectionId, DifficultyChoice, GameMode, GameSettings, TimerOptio
 const MODES: GameMode[] = ['mixed', 'trivia', 'who-am-i', 'finish-verse', 'who-said-it', 'reference', 'what-happened-next']
 const DIFFICULTIES: DifficultyChoice[] = ['easy', 'medium', 'hard', 'mixed']
 const LENGTHS: Array<5 | 10 | 20> = [5, 10, 20]
-const TIMERS: TimerOption[] = [0, 15, 30, 60]
+const TIMERS: Array<Exclude<TimerOption, 0>> = [15, 30, 60]
+
+const DIFFICULTY_TONE: Record<DifficultyChoice, string> = {
+  easy: 'tone-easy',
+  medium: 'tone-medium',
+  hard: 'tone-hard',
+  mixed: 'tone-mixed',
+}
 
 export function SetupScreen() {
   const { collectionId = 'all' } = useParams()
   const navigate = useNavigate()
   const { progress, bank, activeGame, setActiveGame, setProgress } = useAppState()
   const theme = themeFor(collectionId as CollectionId)
-  const [difficulty, setDifficulty] = useState<DifficultyChoice>('easy')
-  const [mode, setMode] = useState<GameMode>('mixed')
-  const [length, setLength] = useState<5 | 10 | 20>(10)
-  const [timer, setTimer] = useState<TimerOption>(0)
+  const saved = progress.lastGameSetup
+  const [difficulty, setDifficulty] = useState<DifficultyChoice>(
+    saved?.collectionId === collectionId ? saved.difficulty : progress.settings.preferredDifficulty,
+  )
+  const [mode, setMode] = useState<GameMode>(
+    saved?.collectionId === collectionId ? saved.mode : progress.settings.preferredMode,
+  )
+  const [length, setLength] = useState<5 | 10 | 20>(
+    saved?.collectionId === collectionId ? saved.length : progress.settings.preferredLength,
+  )
+  const [timer, setTimer] = useState<TimerOption>(
+    saved?.collectionId === collectionId ? saved.timer : progress.settings.preferredTimer,
+  )
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [modeSheet, setModeSheet] = useState(false)
 
   const available = useMemo(
     () => availableQuestions(bank, collectionId as CollectionId, difficulty, mode),
@@ -31,10 +51,6 @@ export function SetupScreen() {
       MODES.map((item) => [item, availableQuestions(bank, collectionId as CollectionId, difficulty, item).length > 0]),
     ) as Record<GameMode, boolean>
   }, [bank, collectionId, difficulty])
-
-  useEffect(() => {
-    if (!modeAvailability[mode]) setMode('mixed')
-  }, [mode, modeAvailability])
 
   function start() {
     if (available.length === 0) return
@@ -54,58 +70,123 @@ export function SetupScreen() {
   }
 
   return (
-    <div className="screen">
-      <button className="text-action mb-4" onClick={() => navigate('/play')}>Back</button>
-      <p className="text-sm uppercase tracking-[0.16em]" style={{ color: theme.accent }}>{theme.name}</p>
-      <h1 className="serif text-4xl">Game Setup</h1>
+    <div className="screen setup-screen">
+      <button className="back-btn" onClick={() => navigate('/play')}>
+        <ChevronLeft size={20} />
+        Back
+      </button>
+      <div className="setup-hero">
+        <CollectionArt id={collectionId as CollectionId} className="setup-art" />
+      </div>
+      <h1 className="serif page-title">{theme.name}</h1>
 
-      <label className="setup-field mt-5">
-        Difficulty
-        <select value={difficulty} onChange={(event) => setDifficulty(event.target.value as DifficultyChoice)}>
+      <section className="setup-block">
+        <p className="setup-label">Difficulty</p>
+        <div className="choice-row choice-row-4" role="radiogroup" aria-label="Difficulty">
           {DIFFICULTIES.map((item) => (
-            <option key={item} value={item}>
+            <button
+              key={item}
+              className={`choice-btn ${difficulty === item ? 'selected' : ''}`}
+              onClick={() => setDifficulty(item)}
+              role="radio"
+              aria-checked={difficulty === item}
+            >
+              <span className={`diff-dot ${DIFFICULTY_TONE[item]}`} />
               {item === 'mixed' ? 'Mixed' : item[0].toUpperCase() + item.slice(1)}
-            </option>
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+      </section>
 
-      <label className="setup-field mt-4">
-        Game Mode
-        <select value={mode} onChange={(event) => setMode(event.target.value as GameMode)}>
-          {MODES.map((item) => (
-            <option key={item} value={item} disabled={!modeAvailability[item]}>
-              {modeLabel(item)}
-            </option>
-          ))}
-        </select>
-      </label>
-
-      <label className="setup-field mt-4">
-        Length
-        <select value={length} onChange={(event) => setLength(Number(event.target.value) as 5 | 10 | 20)}>
+      <section className="setup-block">
+        <p className="setup-label">Questions</p>
+        <div className="choice-row choice-row-3" role="radiogroup" aria-label="Questions">
           {LENGTHS.map((item) => (
-            <option key={item} value={item}>{item} questions</option>
+            <button
+              key={item}
+              className={`choice-btn ${length === item ? 'selected' : ''}`}
+              onClick={() => setLength(item)}
+              role="radio"
+              aria-checked={length === item}
+            >
+              {item}
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+      </section>
 
-      <label className="setup-field mt-4">
-        Time
-        <select value={timer} onChange={(event) => setTimer(Number(event.target.value) as TimerOption)}>
-          {TIMERS.map((item) => (
-            <option key={item} value={item}>{item === 0 ? 'Off' : `${item} seconds`}</option>
-          ))}
-        </select>
-      </label>
+      <button className="more-toggle" onClick={() => setMoreOpen((value) => !value)} aria-expanded={moreOpen}>
+        More Options
+        <ChevronDown size={18} className={moreOpen ? 'chevron open' : 'chevron'} />
+      </button>
 
-      {available.length === 0 && (
-        <p className="mt-4 text-sm text-[var(--error)]">No questions for this combination. Try another difficulty or game mode.</p>
+      {moreOpen && (
+        <div className="more-panel">
+          <button className="sheet-trigger" onClick={() => setModeSheet(true)}>
+            <span>Game Type</span>
+            <strong>{modeLabel(mode)}</strong>
+          </button>
+          <div className="timer-block">
+            <div className="timer-head">
+              <span>Timer</span>
+              <button
+                className={`toggle ${timer > 0 ? 'on' : ''}`}
+                aria-pressed={timer > 0}
+                onClick={() => setTimer(timer > 0 ? 0 : 30)}
+              >
+                {timer > 0 ? 'On' : 'Off'}
+              </button>
+            </div>
+            {timer > 0 && (
+              <div className="choice-row choice-row-3">
+                {TIMERS.map((item) => (
+                  <button
+                    key={item}
+                    className={`choice-btn ${timer === item ? 'selected' : ''}`}
+                    onClick={() => setTimer(item)}
+                  >
+                    {item}s
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       )}
 
-      <button className="btn btn-gold mt-6 w-full text-lg" disabled={available.length === 0} onClick={start}>
-        Start Game
-      </button>
+      {available.length === 0 && (
+        <p className="setup-warning">No questions for this combination. Try another difficulty or game type.</p>
+      )}
+
+      <div className="setup-start">
+        <button className="btn btn-gold start-game" disabled={available.length === 0} onClick={start}>
+          Start Game
+        </button>
+      </div>
+
+      {modeSheet && (
+        <div className="sheet-backdrop" onClick={() => setModeSheet(false)}>
+          <div className="sheet" onClick={(event) => event.stopPropagation()}>
+            <div className="sheet-handle" aria-hidden="true" />
+            <h2 className="serif text-2xl">Game Type</h2>
+            <div className="sheet-list">
+              {MODES.map((item) => (
+                <button
+                  key={item}
+                  className={`sheet-option ${mode === item ? 'selected' : ''}`}
+                  disabled={!modeAvailability[item]}
+                  onClick={() => {
+                    setMode(item)
+                    setModeSheet(false)
+                  }}
+                >
+                  {modeLabel(item)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

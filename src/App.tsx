@@ -26,7 +26,7 @@ function Shell() {
   const location = useLocation()
   const navigate = useNavigate()
   const { loading, error } = useAppState()
-  const hideNav = ['/game', '/family/pass', '/results'].includes(location.pathname)
+  const hideNav = ['/game', '/family/pass', '/results'].includes(location.pathname) || location.pathname.startsWith('/setup')
 
   useEffect(() => {
     window.scrollTo(0, 0)

@@ -2,11 +2,30 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Check, X } from 'lucide-react'
 import { scoreAnswer } from '../game/scoring'
+import { typeLabel } from '../game/selection'
 import { playTone, vibrate } from '../services/feedback'
 import { findPassage, loadScripture } from '../services/data'
 import { applyAnswerStats, finalizeGame, markScriptureRead } from '../services/progress'
 import { useAppState } from '../state/AppState'
-import type { AnswerRecord } from '../types'
+import type { AnswerRecord, QuestionType } from '../types'
+
+const LETTERS = ['A', 'B', 'C', 'D']
+
+function StarIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M12 2.6 14.7 9l6.8.6-5.2 4.4 1.6 6.6L12 16.8 6.1 20.6 7.7 14 2.5 9.6 9.3 9z"
+        fill="#E2AE46"
+      />
+    </svg>
+  )
+}
+
+function categoryLabel(type: QuestionType): string | null {
+  if (type === 'trivia') return null
+  return typeLabel(type).toUpperCase()
+}
 
 export function GameScreen() {
   const navigate = useNavigate()
@@ -17,6 +36,9 @@ export function GameScreen() {
   const [showMore, setShowMore] = useState(false)
   const [passage, setPassage] = useState<string>('')
   const [timeLeft, setTimeLeft] = useState<number>(activeGame?.settings.timer ?? 0)
+  const [pointsBurst, setPointsBurst] = useState<number | null>(null)
+  const [streakNote, setStreakNote] = useState<string | null>(null)
+  const reduceMotion = progress.settings.reducedMotion
 
   const question = activeGame?.questions[activeGame.currentIndex]
 
@@ -31,8 +53,10 @@ export function GameScreen() {
     setLocked(Boolean(existing))
     setShowScripture(false)
     setShowMore(false)
+    setPointsBurst(null)
+    setStreakNote(null)
     setTimeLeft(activeGame?.settings.timer ?? 0)
-  }, [activeGame?.currentIndex, activeGame?.settings.timer, activeGame?.answers.length])
+  }, [activeGame?.currentIndex, activeGame?.settings.timer])
 
   useEffect(() => {
     if (!activeGame?.settings.timer || locked) return
@@ -95,7 +119,13 @@ export function GameScreen() {
     setSelected(answer)
     setLocked(true)
     playTone(correct ? 'correct' : 'incorrect', progress.settings.sound)
-    vibrate(progress.settings.haptics, correct ? 16 : [12, 40, 12])
+    vibrate(progress.settings.haptics, correct ? 16 : 12)
+    if (correct) {
+      setPointsBurst(scored.points)
+      if (scored.nextStreak === 3) setStreakNote('3 in a row!')
+      if (scored.nextStreak === 5) setStreakNote('5 in a row!')
+      if (scored.nextStreak === 10) setStreakNote('Perfect streak!')
+    }
     setProgress((current) => applyAnswerStats(current, record))
     setActiveGame({
       ...activeGame,
@@ -147,50 +177,66 @@ export function GameScreen() {
   }
 
   const explanationLong = question.explanation.length > 140
+  const label = categoryLabel(question.type)
+  const quoteLike = question.type === 'finish-verse' || question.type === 'who-said-it' || question.type === 'reference'
+  const progressPct = ((activeGame.currentIndex + (locked ? 1 : 0)) / activeGame.questions.length) * 100
 
   return (
-    <div className="screen gameplay">
+    <div className={`screen gameplay ${reduceMotion ? 'reduce-motion' : ''}`}>
       <div className="game-top">
-        <button className="icon-btn" onClick={() => navigate('/')} aria-label="Exit">×</button>
-        <p className="text-sm font-semibold">Question {activeGame.currentIndex + 1} of {activeGame.questions.length}</p>
-        <p className="text-sm font-semibold">{activeGame.score}</p>
+        <button className="icon-btn" onClick={() => navigate('/')} aria-label="Exit game">
+          <X size={18} />
+        </button>
+        <p className="game-count">{activeGame.currentIndex + 1} of {activeGame.questions.length}</p>
+        <p className="game-score" aria-label={`Score ${activeGame.score}`}>
+          <StarIcon />
+          {activeGame.score}
+        </p>
       </div>
-      <div className="progress-track mt-3">
-        <div className="progress-fill" style={{ width: `${((activeGame.currentIndex + 1) / activeGame.questions.length) * 100}%` }} />
+      <div className="progress-track" aria-hidden="true">
+        <div className="progress-fill" style={{ width: `${progressPct}%` }} />
       </div>
       {(activeGame.settings.timer > 0 || familyPlayer) && (
-        <div className="mt-3 flex justify-between text-sm muted">
+        <div className="game-meta">
           {familyPlayer ? <span>{familyPlayer.name}</span> : <span />}
           {activeGame.settings.timer > 0 && <span>{timeLeft}s</span>}
         </div>
       )}
-      <p className="game-question serif">{question.question}</p>
-      <div className="mt-5 grid gap-3">
-        {question.answers.map((answer) => {
+      {label && <p className="question-kicker">{label}</p>}
+      <p className={`game-question ${quoteLike ? 'quote' : ''}`}>
+        {quoteLike ? `“${question.question.replace(/^“|”$/g, '')}”` : question.question}
+      </p>
+      <div className="answer-list">
+        {question.answers.map((answer, index) => {
           const isCorrect = locked && answer === question.correctAnswer
           const isWrong = locked && selected === answer && answer !== question.correctAnswer
+          const idle = locked && !isCorrect && !isWrong
           return (
             <button
               key={answer}
-              className={`answer-btn ${isCorrect ? 'correct' : ''} ${isWrong ? 'incorrect' : ''}`}
+              className={`answer-btn ${isCorrect ? 'correct' : ''} ${isWrong ? 'incorrect' : ''} ${idle ? 'idle' : ''}`}
               disabled={locked}
               onClick={() => submit(answer)}
+              aria-label={`${LETTERS[index]}. ${answer}${isCorrect ? ', correct answer' : ''}${isWrong ? ', incorrect' : ''}`}
             >
-              <span className="flex-1">{answer}</span>
-              {isCorrect && <Check size={18} />}
-              {isWrong && <X size={18} />}
+              <span className="answer-letter">{LETTERS[index]}</span>
+              <span className="answer-text">{answer}</span>
+              {isCorrect && <Check className="answer-mark" size={18} />}
+              {isWrong && <X className="answer-mark" size={18} />}
             </button>
           )
         })}
       </div>
+      {pointsBurst !== null && <div className="points-burst">+{pointsBurst}</div>}
+      {streakNote && <div className="streak-toast">{streakNote}</div>}
       {locked && (
         <div className="feedback-panel">
-          <p className="font-semibold">{statusText}</p>
-          <p className="mt-2 text-sm leading-relaxed">
+          <p className={`feedback-status ${selected === question.correctAnswer ? 'good' : 'bad'}`}>{statusText}</p>
+          <p className="feedback-copy">
             {showMore || !explanationLong ? question.explanation : `${question.explanation.slice(0, 140).trim()}…`}
           </p>
           <p className="muted mt-2 text-sm">{question.scriptureReferences.join(' · ')}</p>
-          <div className="mt-3 flex flex-wrap gap-3 text-sm">
+          <div className="feedback-actions">
             {explanationLong && (
               <button className="text-action" onClick={() => setShowMore((value) => !value)}>
                 {showMore ? 'Show Less' : 'Read More'}
@@ -210,7 +256,7 @@ export function GameScreen() {
           <div className="sheet" onClick={(event) => event.stopPropagation()}>
             <div className="sheet-handle" aria-hidden="true" />
             <h2 className="serif text-2xl">Read Scripture</h2>
-            <pre className="mt-3 max-h-[50dvh] overflow-auto whitespace-pre-wrap font-sans text-sm leading-relaxed">{passage}</pre>
+            <pre className="scripture-passage">{passage}</pre>
             <button className="btn btn-navy mt-4 w-full" onClick={() => setShowScripture(false)}>Return to Game</button>
           </div>
         </div>

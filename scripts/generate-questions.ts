@@ -1,6 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { normalizeText } from './lib/collections.ts'
 import type {
   AuthoredQuestion,
   CatalogVerse,
@@ -11,6 +10,13 @@ import type {
 } from './lib/question-types.ts'
 import { AUTHORED_QUESTIONS } from './content/authored.ts'
 import { FINISH_VERSE_SEEDS, REFERENCE_SEEDS, WHO_SAID_SEEDS } from './content/seeds.ts'
+import {
+  answersLookCompatible,
+  chooseFinishDistractors,
+  classifyAnswer,
+  CURATED_FINISH_DISTRACTORS,
+  excerptAroundBlank,
+} from './lib/distractors.ts'
 
 const root = resolve(import.meta.dirname, '..')
 const catalog = JSON.parse(
@@ -68,43 +74,39 @@ function contentWords(text: string): string[] {
     .filter((word) => word.length > 2 && !STOP.has(word.toLowerCase()))
 }
 
-function pickDistractors(correct: string, pool: string[], count: number, seed: string): string[] {
-  const used = new Set([correct.toLowerCase()])
-  const choices: string[] = []
-  let cursor = Number.parseInt(hashId(seed).slice(0, 6), 16)
-  const candidates = pool.filter((word) => {
-    const key = word.toLowerCase()
-    return key !== correct.toLowerCase() && Math.abs(word.length - correct.length) <= 4
-  })
-  while (choices.length < count && candidates.length > 0) {
-    cursor = (cursor * 1664525 + 1013904223) >>> 0
-    const word = candidates[cursor % candidates.length]
-    const key = word.toLowerCase()
-    if (!used.has(key)) {
-      used.add(key)
-      choices.push(word)
-    }
-    if (used.size > pool.length + 1) break
+function recalibrate(authored: AuthoredQuestion): AuthoredQuestion {
+  let difficulty = authored.difficulty
+  if (authored.type === 'finish-verse' && difficulty === 'easy' && authored.generationMethod !== 'curated-finish-verse') {
+    difficulty = 'medium'
   }
-  const fallback = ['faith', 'covenant', 'wilderness', 'temple', 'prophet', 'promise', 'kingdom', 'servant']
-  for (const word of fallback) {
-    if (choices.length >= count) break
-    if (!used.has(word.toLowerCase()) && word.toLowerCase() !== correct.toLowerCase()) {
-      used.add(word.toLowerCase())
-      choices.push(word)
-    }
+  if (authored.type === 'reference' && difficulty === 'easy' && authored.generationMethod === 'programmatic-reference') {
+    difficulty = 'medium'
   }
-  return choices.slice(0, count)
+  if (difficulty === 'easy' && authored.question.length > 150 && authored.type !== 'finish-verse' && authored.type !== 'reference') {
+    difficulty = 'medium'
+  }
+  if (
+    difficulty === 'easy' &&
+    /section \d+/i.test(authored.question) &&
+    !/word of wisdom|first elder|second elder|marvelous work/i.test(authored.question)
+  ) {
+    difficulty = 'medium'
+  }
+  if (difficulty === 'easy' && authored.type === 'trivia' && authored.question.length > 110) {
+    difficulty = 'medium'
+  }
+  return { ...authored, difficulty }
 }
 
-function toQuestion(authored: AuthoredQuestion, index: number): TriviaQuestion {
-  const verses = resolveRefs(authored.scriptureReferences)
-  if (!uniqueAnswers(authored.correctAnswer, authored.incorrectAnswers)) {
-    throw new Error(`Invalid answers for ${authored.factId}`)
+function toQuestion(authored: AuthoredQuestion): TriviaQuestion {
+  const calibrated = recalibrate(authored)
+  const verses = resolveRefs(calibrated.scriptureReferences)
+  if (!uniqueAnswers(calibrated.correctAnswer, calibrated.incorrectAnswers)) {
+    throw new Error(`Invalid answers for ${calibrated.factId}`)
   }
   return {
-    ...authored,
-    id: `${authored.collectionId}-${authored.type}-${hashId(`${authored.factId}|${authored.question}|${index}`)}`,
+    ...calibrated,
+    id: `${calibrated.collectionId}-${calibrated.type}-${hashId(calibrated.factId)}`,
     sourceVerseIds: verses.map((verse) => verse.id),
     validationStatus: 'automated',
   }
@@ -113,72 +115,96 @@ function toQuestion(authored: AuthoredQuestion, index: number): TriviaQuestion {
 const questions: TriviaQuestion[] = []
 const usedFacts = new Set<string>()
 const usedPrompts = new Set<string>()
+const skipped: Array<{ reason: string; detail: string }> = []
 
-function addQuestion(authored: AuthoredQuestion): void {
+function addQuestion(authored: AuthoredQuestion): boolean {
   const promptKey = `${authored.collectionId}|${authored.question.trim().toLowerCase()}`
-  if (usedPrompts.has(promptKey)) return
-  if (usedFacts.has(`${authored.factId}|${authored.type}`)) return
+  if (usedPrompts.has(promptKey)) return false
+  if (usedFacts.has(`${authored.factId}|${authored.type}`)) return false
   usedPrompts.add(promptKey)
   usedFacts.add(`${authored.factId}|${authored.type}`)
-  questions.push(toQuestion(authored, questions.length))
+  questions.push(toQuestion(authored))
+  return true
 }
 
 for (const authored of AUTHORED_QUESTIONS) {
   addQuestion(authored)
 }
 
-const wordPool = catalog.flatMap((verse) => contentWords(verse.text))
+function finishExplanation(verse: CatalogVerse): string {
+  if (verse.text.length <= 180) {
+    return `The complete verse in ${verse.displayReference} reads: “${verse.text}”`
+  }
+  return `This wording is from ${verse.displayReference}. Open Read Scripture to see the full passage in context.`
+}
+
+function addFinishVerse(verse: CatalogVerse, blank: string, difficulty: Difficulty, curated: boolean): boolean {
+  const pattern = new RegExp(`\\b${blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i')
+  const match = verse.text.match(pattern)
+  if (!match) {
+    skipped.push({ reason: 'blank-missing', detail: verse.reference })
+    return false
+  }
+  const actualBlank = match[0]
+  const occurrences = verse.text.match(new RegExp(`\\b${blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi')) ?? []
+  if (occurrences.length !== 1 && !curated) {
+    skipped.push({ reason: 'ambiguous-blank', detail: verse.reference })
+    return false
+  }
+  blank = actualBlank
+  const duplicates = byNormalized.get(verse.normalizedText) ?? []
+  if (duplicates.length > 1) {
+    skipped.push({ reason: 'duplicate-passage', detail: verse.reference })
+    return false
+  }
+  const distractors = chooseFinishDistractors(
+    blank,
+    verse.text,
+    verse.reference,
+    CURATED_FINISH_DISTRACTORS[verse.reference],
+  )
+  if (!distractors) {
+    skipped.push({ reason: 'implausible-distractors', detail: `${verse.reference}:${blank}` })
+    return false
+  }
+  if (!curated && !answersLookCompatible(blank, distractors)) {
+    skipped.push({ reason: 'implausible-distractors', detail: `${verse.reference}:${blank}` })
+    return false
+  }
+  const excerpt = excerptAroundBlank(verse.text, blank, 160)
+  return addQuestion({
+    collectionId: verse.collectionId,
+    type: 'finish-verse',
+    difficulty: curated ? difficulty : difficulty === 'easy' ? 'medium' : difficulty,
+    question: excerpt,
+    correctAnswer: blank,
+    incorrectAnswers: distractors,
+    explanation: finishExplanation(verse),
+    scriptureReferences: [verse.reference],
+    factId: `finish-${verse.id}`,
+    tags: ['verse', 'completion', verse.book],
+    generationMethod: curated ? 'curated-finish-verse' : 'programmatic-finish-verse',
+  })
+}
 
 for (const seed of FINISH_VERSE_SEEDS) {
   const verse = byReference.get(seed.reference)
   if (!verse) {
-    console.warn(`Skipping finish-verse seed, missing ${seed.reference}`)
+    skipped.push({ reason: 'missing-seed', detail: seed.reference })
     continue
   }
-  const pattern = new RegExp(`\\b${seed.blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
-  if (!pattern.test(verse.text)) {
-    console.warn(`Skipping finish-verse seed, blank not found in ${seed.reference}: ${seed.blank}`)
-    continue
-  }
-  const occurrences = verse.text.match(new RegExp(`\\b${seed.blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g')) ?? []
-  if (occurrences.length !== 1) {
-    console.warn(`Skipping ambiguous finish-verse seed ${seed.reference}`)
-    continue
-  }
-  const duplicates = byNormalized.get(verse.normalizedText) ?? []
-  if (duplicates.length > 1) {
-    console.warn(`Skipping duplicated finish-verse passage ${seed.reference}`)
-    continue
-  }
-  const blanked = verse.text.replace(pattern, '______')
-  const distractors = pickDistractors(seed.blank, wordPool, 3, seed.reference) as [string, string, string]
-  addQuestion({
-    collectionId: verse.collectionId,
-    type: 'finish-verse',
-    difficulty: seed.difficulty,
-    question: `Finish the verse: “${blanked}”`,
-    correctAnswer: seed.blank,
-    incorrectAnswers: distractors,
-    explanation: `${verse.displayReference} reads: “${verse.text}”`,
-    scriptureReferences: [verse.reference],
-    factId: `finish-${verse.id}`,
-    tags: ['verse', 'completion', verse.book],
-    generationMethod: 'programmatic-finish-verse',
-  })
+  addFinishVerse(verse, seed.blank, seed.difficulty, true)
 }
 
 for (const seed of REFERENCE_SEEDS) {
   const verse = byReference.get(seed.reference)
   if (!verse) {
-    console.warn(`Skipping reference seed, missing ${seed.reference}`)
+    skipped.push({ reason: 'missing-reference-seed', detail: seed.reference })
     continue
   }
   const duplicates = byNormalized.get(verse.normalizedText) ?? []
-  if (duplicates.length > 1) {
-    console.warn(`Skipping duplicated reference passage ${seed.reference}`)
-    continue
-  }
-  const excerpt = verse.text.length > 180 ? `${verse.text.slice(0, 177).trim()}…` : verse.text
+  if (duplicates.length > 1) continue
+  const excerpt = verse.text.length > 160 ? `${verse.text.slice(0, 157).trim()}…` : verse.text
   let correct = verse.displayReference
   let incorrect: [string, string, string]
   if (seed.difficulty === 'easy') {
@@ -235,31 +261,28 @@ for (const seed of REFERENCE_SEEDS) {
       picks[7]?.displayReference ?? verse.displayReference,
     ]
   }
-  if (!uniqueAnswers(correct, incorrect)) {
-    console.warn(`Skipping reference seed with colliding answers ${seed.reference}`)
-    continue
-  }
+  if (!uniqueAnswers(correct, incorrect)) continue
   addQuestion({
     collectionId: verse.collectionId,
     type: 'reference',
     difficulty: seed.difficulty,
-    question: `Where is this written? “${excerpt}”`,
+    question: excerpt,
     correctAnswer: correct,
     incorrectAnswers: incorrect,
     explanation: `This passage is found in ${verse.displayReference}.`,
     scriptureReferences: [verse.reference],
     factId: `reference-${verse.id}`,
     tags: ['reference', verse.book],
-    generationMethod: 'programmatic-reference',
+    generationMethod: 'curated-reference',
   })
 }
 
 const AUTO_TARGETS: Record<PlayableCollectionId, { finish: number; reference: number }> = {
-  bom: { finish: 55, reference: 45 },
-  ot: { finish: 60, reference: 50 },
-  nt: { finish: 60, reference: 50 },
-  dc: { finish: 40, reference: 30 },
-  pgp: { finish: 20, reference: 15 },
+  bom: { finish: 28, reference: 18 },
+  ot: { finish: 28, reference: 18 },
+  nt: { finish: 28, reference: 18 },
+  dc: { finish: 18, reference: 12 },
+  pgp: { finish: 12, reference: 8 },
 }
 
 function hashNumber(value: string): number {
@@ -270,58 +293,29 @@ for (const collectionId of Object.keys(AUTO_TARGETS) as PlayableCollectionId[]) 
   const uniqueVerses = catalog
     .filter((verse) => verse.collectionId === collectionId)
     .filter((verse) => (byNormalized.get(verse.normalizedText) ?? []).length === 1)
-    .filter((verse) => verse.text.length >= 48 && verse.text.length <= 170)
+    .filter((verse) => verse.text.length >= 48 && verse.text.length <= 180)
     .sort((a, b) => hashNumber(a.id) - hashNumber(b.id))
 
   let finishCount = 0
   for (const verse of uniqueVerses) {
     if (finishCount >= AUTO_TARGETS[collectionId].finish) break
-    const words = contentWords(verse.text).filter((word) => word.length >= 5)
+    const words = contentWords(verse.text).filter((word) => classifyAnswer(word) !== 'unknown' && word.length >= 4)
     const blank = words.sort((a, b) => b.length - a.length)[0]
     if (!blank) continue
-    const pattern = new RegExp(`\\b${blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`)
-    const occurrences = verse.text.match(new RegExp(`\\b${blank.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g')) ?? []
-    if (occurrences.length !== 1) continue
-    const blanked = verse.text.replace(pattern, '______')
-    const distractors = pickDistractors(blank, wordPool, 3, verse.id) as [string, string, string]
+    const difficulty: Difficulty = finishCount % 4 === 0 ? 'hard' : 'medium'
     const before = questions.length
-    addQuestion({
-      collectionId,
-      type: 'finish-verse',
-      difficulty: finishCount % 5 === 0 ? 'hard' : finishCount % 2 === 0 ? 'easy' : 'medium',
-      question: `Finish the verse: “${blanked}”`,
-      correctAnswer: blank,
-      incorrectAnswers: distractors,
-      explanation: `${verse.displayReference} reads: “${verse.text}”`,
-      scriptureReferences: [verse.reference],
-      factId: `finish-${verse.id}`,
-      tags: ['verse', 'completion', verse.book],
-      generationMethod: 'programmatic-finish-verse',
-    })
+    addFinishVerse(verse, blank, difficulty, false)
     if (questions.length > before) finishCount += 1
   }
 
   let referenceCount = 0
   for (const verse of uniqueVerses) {
     if (referenceCount >= AUTO_TARGETS[collectionId].reference) break
-    const difficulty: Difficulty = referenceCount % 5 === 0 ? 'hard' : referenceCount % 2 === 0 ? 'easy' : 'medium'
-    const excerpt = verse.text.length > 180 ? `${verse.text.slice(0, 177).trim()}…` : verse.text
+    const difficulty: Difficulty = referenceCount % 3 === 0 ? 'hard' : 'medium'
+    const excerpt = verse.text.length > 160 ? `${verse.text.slice(0, 157).trim()}…` : verse.text
     let correct = verse.displayReference
     let incorrect: [string, string, string]
-    if (difficulty === 'easy') {
-      if (verse.collectionId === 'dc') {
-        correct = `Section ${verse.section}`
-        const sections = [1, 4, 18, 76, 84, 89, 121, 138].filter((section) => section !== verse.section)
-        incorrect = [`Section ${sections[0]}`, `Section ${sections[1]}`, `Section ${sections[2]}`]
-      } else {
-        correct = verse.book
-        const books = [...new Set(catalog.filter((item) => item.collectionId === collectionId).map((item) => item.book))].filter(
-          (book) => book !== correct,
-        )
-        if (books.length < 3) continue
-        incorrect = [books[0], books[1], books[2]]
-      }
-    } else if (difficulty === 'medium') {
+    if (difficulty === 'medium') {
       const chapter = verse.chapter ?? verse.section ?? 1
       correct = verse.collectionId === 'dc' ? `Doctrine and Covenants ${verse.section}` : `${verse.book} ${verse.chapter}`
       incorrect = [
@@ -340,7 +334,7 @@ for (const collectionId of Object.keys(AUTO_TARGETS) as PlayableCollectionId[]) 
       collectionId,
       type: 'reference',
       difficulty,
-      question: `Where is this written? “${excerpt}”`,
+      question: excerpt,
       correctAnswer: correct,
       incorrectAnswers: incorrect,
       explanation: `This passage is found in ${verse.displayReference}.`,
@@ -356,28 +350,28 @@ for (const collectionId of Object.keys(AUTO_TARGETS) as PlayableCollectionId[]) 
 for (const seed of WHO_SAID_SEEDS) {
   const verse = byReference.get(seed.reference)
   if (!verse) {
-    console.warn(`Skipping who-said seed, missing ${seed.reference}`)
+    skipped.push({ reason: 'missing-who-said', detail: seed.reference })
     continue
   }
   const context = seed.contextReference ? byReference.get(seed.contextReference) : verse
   if (!context) {
-    console.warn(`Skipping who-said seed, missing context ${seed.contextReference}`)
+    skipped.push({ reason: 'missing-who-said-context', detail: seed.contextReference ?? seed.reference })
     continue
   }
   const speakerNeedle = seed.speakerEvidence.toLowerCase()
   if (!`${verse.text} ${context.text}`.toLowerCase().includes(speakerNeedle)) {
-    console.warn(`Skipping who-said seed, speaker evidence not found for ${seed.reference}`)
+    skipped.push({ reason: 'speaker-evidence-missing', detail: seed.reference })
     continue
   }
   if (!verse.text.toLowerCase().includes(seed.quote.toLowerCase().slice(0, 24))) {
-    console.warn(`Skipping who-said seed, quote not found in ${seed.reference}`)
+    skipped.push({ reason: 'quote-missing', detail: seed.reference })
     continue
   }
   addQuestion({
     collectionId: verse.collectionId,
     type: 'who-said-it',
     difficulty: seed.difficulty,
-    question: `Who said this? “${seed.quote}”`,
+    question: `“${seed.quote}”`,
     correctAnswer: seed.speaker,
     incorrectAnswers: seed.incorrectAnswers,
     explanation: seed.explanation,
@@ -416,12 +410,13 @@ for (const question of questions) {
 }
 
 const manifest = {
-  version: '1.0.0',
+  version: '2.0.0',
   generatedAt: new Date().toISOString(),
   total: questions.length,
   byCollection,
   byDifficulty,
   byType,
+  skipped,
   files: {
     bom: 'questions/bom.json',
     ot: 'questions/ot.json',
@@ -441,8 +436,5 @@ appManifest.questionCounts = manifest
 writeFileSync(appManifestPath, JSON.stringify(appManifest, null, 2))
 
 console.log(`Generated ${questions.length} questions`)
-console.log(JSON.stringify({ byCollection, byDifficulty, byType }, null, 2))
-
-// silence unused import if content dir listing is unused
-void readdirSync
-void normalizeText
+console.log(JSON.stringify({ byCollection, byDifficulty, byType, skipped: skipped.length }, null, 2))
+if (skipped.length) console.log(skipped.slice(0, 20))

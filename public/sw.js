@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'scripture-quest-v3'
+const CACHE_VERSION = 'scripture-quest-v4'
 const PRECACHE = [
   './',
   './index.html',
